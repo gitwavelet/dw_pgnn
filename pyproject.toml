@@ -1,0 +1,28 @@
+[project]
+name = "pgnn-af"
+version = "0.1.0"
+description = "Physics-guided neural network feedforward for ball-type VCM AF actuators (Bolderman et al., 2023)"
+readme = "README.md"
+# KETI Servo Simulator 의 servo_core(.pyd) 가 cp310-win_amd64 용이므로 3.10 고정
+requires-python = "==3.10.*"
+# 시뮬레이터 환경과 같은 버전 (servo_core 가 numpy 1.26 으로 빌드됨)
+dependencies = [
+    "numpy==1.26.4",
+    "scipy==1.15.3",
+    "matplotlib==3.10.7",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+pgnn-af = "pgnn_af.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["uv_build>=0.9.1,<0.10"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

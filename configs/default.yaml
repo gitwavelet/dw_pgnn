@@ -1,0 +1,169 @@
+# PGNN-AF 기본 설정 (docs/PGNN_AF_implementation_plan.md)
+# 단위: 위치 code (시뮬레이터 14bit, ±8192 = 스트로크), 시간 ms, 입력 DAC code
+# --quick 으로 실행하면 맨 아래 quick 블록이 이 값들을 덮어씁니다.
+
+paths:
+  results: results
+
+sim:
+  dir: null                    # null → 환경변수 SERVO_SIM_DIR → ../KETI_release/Servo Controller Simulator
+  pid_profile: tuned_af1500    # npu_learn/pid_config.py 의 프로필
+  fixed_point: true            # 펌웨어 정수 연산
+  warm_ms: 30.0                # 매 실행 앞의 워밍업 (결과에서 잘라냄)
+  plant:                       # servo_core COMMON_GROUPS 덮어쓰기 = "참" 플랜트
+    gravity_gain: 1.0          # 실제 중력 (시뮬레이터 기본값 20)
+    fric_model: 1              # 0 쿨롱+Stribeck, 1 LuGre, 2 다중 요소
+    hall_noise: 1.0            # 홀 노이즈 σ [code]
+    delay_smp: 1               # 센서·연산 추가 지연 [샘플]
+    coil_flux_pos: true        # 위치별 코일→홀 결합 (보상 후에도 위치별 잔여 결합이 남음)
+    coil_flux_bot: 0.25
+    coil_flux_top: 0.35
+    spring_map_en: true        # 위치별 복원력 표 (아래 spring_map 으로 생성)
+  spring_map:                  # 유지 DAC(x) = lin·x + cubic·(x/8192)^3 + ripple_amp·sin(2πx/ripple_period)
+    lin: 0.005                 # = k 50 N/m 와 같은 선형 성분 (물리 레이어가 표현)
+    cubic: 50.0                # 끝으로 갈수록 강해지는 요크 복원력 (동운 p.11 "양 끝 복원력·힘 부족")  ← 가정값
+    ripple_amp: 12.0           # 위치에 따른 자기 리플 (NN 이 배울 위치 의존 성분)                    ← 가정값
+    ripple_period: 2500.0      # 실물 플랜트 피팅의 복원력 표가 있으면 그 표로 바꾸세요
+    step: 128
+  servo: {}                    # 서보 필터 덮어쓰기 (기본: LPF1 A1=3743)
+
+reference:
+  speed_classes:               # [v_max code/ms, a_max code/ms², j_max code/ms³]
+    slow:  [200, 500, 5000]
+    mid:   [800, 2000, 20000]
+    fast:  [2000, 4000, 40000]
+    vfast: [3000, 7000, 70000]
+
+dataset:                       # Z^N (계획서 3장)
+  seed: 1
+  postures_deg: [-90, -45, 0, 45, 90]   # 시뮬레이터 기준 (0 = 수평, 중력 성분 s_θ = sin θ)
+  train_pos: [-5000, 5000]     # 일부러 좁힌 학습 영역 (논문 Fig. 7 처럼 외삽 시험용)
+  train_classes: [slow, mid, fast]
+  D1: {n_moves: 120, step_min: 50, step_max: 8000, dwell_ms: [5, 30]}
+  D2: {velocities: [20, 60, 200], amax: 500, jmax: 5000}
+  D3: {freqs_hz: [5, 20, 50], amps: [500, 2000, 4000], periods: 3}
+  dither: {rms: 40.0, f_lo: 10.0, f_hi: 2000.0, period: 2048}   # 서보 필터 앞 주입, 각 세트의 두 번째 패스
+
+operating_region:              # 운전 조건 R (Definition 3.3) 을 만드는 기준 궤적 라이브러리 범위
+  pos: [-7192, 6808]           # 실물 14bit 1000 ~ 15000
+  classes: [slow, mid, fast, vfast]
+  postures_deg: [-90, 90]
+
+preprocess:
+  y_signal: fb                 # 보상 후 feedback
+  prefilter_hz: 800.0          # u, y 같은 영위상 저역필터 (0 = 끔)
+  prefilter_order: 4
+  prefilter_scan_hz: [300, 500, 800, 1200, 0]
+  delay_scan: [-1, 0, 1, 2, 3]
+  delay_select: consistency    # consistency (θ_g/θ_m = g/ρ, 자세 2 개 이상 필요) | mse
+  dac_frac: 0.97               # |u| ≥ 0.97·DAC 리밋 이면 포화로 제외
+  end_margin: 300              # 스트로크 끝 ±300 code 이내 제외
+  stride: 2
+  rows: 80000                  # 학습+검증에 쓰는 최대 행 수
+  val_frac: 0.3                # 무작위 70/30 (논문)
+
+physics:
+  sign_mode: tanh              # sign | tanh
+  v_s: auto                    # tanh 폭 [code/ms], auto = 3σ_v (정지 구간)
+  extra_sgn_cos: false         # 자세에 따른 예압 마찰 항 (P1+)
+  lpf_a: 0.0                   # 알려진 센서 LPF 계수 (고정 연산자)
+
+nn:
+  baseline_input: window       # 논문 NN (식 56): Δ 원시 위치 창 + s_θ
+
+hparams:
+  n1_grid: [4, 8, 12, 16, 24, 32]
+  n1_rel_tol: 0.05
+  n1_restarts: 3
+  n1_epochs: 80
+  eps_phy: 1.0                 # 식 (38) 의 ε
+  lcurve: {lam_min: 1.0e-8, lam_max: 1.0e+3, n: 12, rows: 30000, epochs: 25}
+  gamma: 0.1                   # 논문 기본값 (gamma_scan 이 꺼져 있을 때)
+  gamma_scan: {enable: true, grid: [0.0, 0.01, 0.03, 0.1, 0.3, 1.0], inner_frac: 0.8, rows: 30000,
+               restarts: 2, epochs: 60, max_degrade: 0.05}
+
+train:
+  restarts: 10                 # 논문: 무작위 초기화 10 회
+  max_epochs: 150
+  patience: 15
+  seed: 0
+
+augment:                       # Z^E (계획서 4장)
+  eps_factor: 2.0              # ε = (eps_factor · d_NN)²
+  E_max_frac: 0.25
+  pool_rows: 150000
+  library: {n_moves: 600, n_sweeps: 6, n_sines: 12, seed: 7}
+
+pinn: {c: 0.5}                 # 식 (14)
+
+diagnose:                      # Model A 충분성 진단 (Model B 가 필요한가): src/pgnn_af/diagnose/past_u.py
+  u_lags: [1, 2]               # 시험할 과거 DAC 지연 [샘플]
+  band_hz: [20.0, 1000.0]      # dither 차분 주파수 응답 맞춤 대역
+  thr_y: 0.25                  # 판정 문턱: M0→M1 검증 상대오차 감소율 (그리고 잡음 바닥의 2 배 이상)
+  thr_u: 0.25                  # 판정 문턱: M1→M2 검증 상대오차 감소율 (그리고 잡음 바닥의 2 배 이상)
+  thr_ff: 0.05                 # 판정 문턱: 폐루프 평균 MAE 개선율 (Model A 클래스 FF 대비, 구조 검정 양성일 때만 적용)
+  tests: [base, vel_fast, acc_7000, posture_90]   # 폐루프 확인에 쓰는 시험 궤적 (reference/programs.py test_suite)
+  scenario_dataset:            # 시뮬레이터 검증용 축소 데이터셋 (시나리오마다 새로 생성)
+    dataset: {postures_deg: [-90, 0, 90], D1: {n_moves: 50}, D3: {freqs_hz: [5, 50], amps: [2000]}}
+    preprocess: {rows: 40000}
+  scenarios:                   # 시뮬레이터 검증: 진단이 기대한 판정을 내는지 ([] 이면 생략)
+    - name: default            # 지금 플랜트 (코일 결합 잔여분은 위치×DAC 의 정적 성분)
+      plant: {}
+      expect: [A, A+ext]       # 과거 u 는 불필요해야 함
+    - name: sensor_lpf         # 홀 경로 1차 LPF (a 0.8, 약 710 Hz) 를 물리 모델이 모름 → y 쪽 극점
+      plant: {sensor_lpf: 0.8, coil_flux_en: false}
+      expect: [A, A+ext]       # 대조군: y 쪽 동특성은 과거 u 로 오판하면 안 됨 (지연 d 가 일부 흡수)
+    - name: mode_400           # DAC → 홀 공진 경로 (400 Hz, ζ 0.1, 0.3 code/DAC) → 역모델에 극점 (과장된 가정값)
+      plant: {mode2_en: true, mode2_f: 400.0, mode2_zeta: 0.1, mode2_gain: 0.3}
+      expect: B                # 과거 u 필요 (n_b > 1)
+    - name: mode_200           # 같은 경로, 200 Hz · 0.5 code/DAC: 기준 궤적 대역에 더 가까워 추종 영향이 큼
+      plant: {mode2_en: true, mode2_f: 200.0, mode2_zeta: 0.1, mode2_gain: 0.5}
+      expect: B
+    - name: mode_1300          # 시뮬레이터 기본 2차 모드 (1300 Hz, 0.05 code/DAC): 추종 대역 밖
+      plant: {mode2_en: true, mode2_f: 1300.0, mode2_zeta: 0.1, mode2_gain: 0.05}
+      expect: [A, A+ext]
+
+model_b:                       # 계획서 2.5, 7장
+  u_signal: u_pre              # 서보 필터 앞 (PID 합 위치)
+  prefilter_hz: 0.0            # 0 = 필터 없음 (필터한 매끄러운 u 는 과거 u 만으로 예측돼 식별이 퇴화)
+  dither_only: true            # dither 구간만 사용 (입력 자기상관을 깨는 여기 신호)
+  n_a: 5
+  n_u: 2                       # 과거 입력 개수 (= n_b − 1)
+  n_pw_scan: [0, 5, 10, 20, 40]
+  rho_max: 0.98                # Schur 여유
+  nmp_method: preview          # preview | partial
+  partial_n_pw: 10
+  n_hidden: 16
+  lam_nn: 0.0                  # 논문 5.2: Λ_NN = 0
+  gamma: 0.1
+  nn_with_u: [false, true]     # false: K_uff = 0, true: Lemma 4.1 사영
+  iss_margin: 0.95
+
+nmp_demo:                      # 논문 5.2 회전-병진 질량 재현
+  fs: 1000
+  repeats: 5
+  noise_var: 50.0
+  n_a: 4
+  n_u: 3
+  n_pw: 20
+  n_hidden: 16
+  nn_cols: [0]                 # NN 입력 = 위치 (미지 코깅 g(y) 의 인자, 입력 변환 T(φ))
+  restarts: 3
+  max_epochs: 100
+
+quick:
+  paths: {results: results_quick}
+  dataset: {postures_deg: [-90, 0, 90], D1: {n_moves: 50}, D3: {freqs_hz: [5, 50], amps: [2000]}}
+  preprocess: {rows: 25000, prefilter_scan_hz: [500, 800]}
+  hparams:
+    n1_grid: [8, 16, 24]
+    n1_restarts: 1
+    n1_epochs: 30
+    lcurve: {n: 6, rows: 10000, epochs: 10}
+    gamma_scan: {grid: [0.0, 0.1, 1.0], rows: 10000, restarts: 1, epochs: 20}
+  train: {restarts: 2, max_epochs: 40, patience: 8}
+  augment: {pool_rows: 40000, library: {n_moves: 200, n_sweeps: 3, n_sines: 4}}
+  model_b: {n_pw_scan: [0, 10, 20]}
+  nmp_demo: {repeats: 3, restarts: 1, max_epochs: 40}
+  diagnose:
+    tests: [base, vel_fast]    # 시나리오 데이터셋은 줄이지 않음: dither 쌍이 적으면 잡음 바닥이 올라가 mode_200 을 구분 못 함

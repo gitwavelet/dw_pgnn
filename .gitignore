@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+results/
+results_quick/
+results*
+results_quick*
