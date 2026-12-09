@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..config import load_json, results_dir, save_json
-from ..eval import plots
+from ..eval import builtin_ff, plots
 from ..eval.metrics import move_segments, step_metrics, tracking
 from ..ff.apply import FFModel, no_ff
 from ..physics.model_a import rows_from_states
@@ -41,6 +41,8 @@ def run(cfg: dict, verbose: bool = True) -> dict:
     phys = load_json(results_dir(cfg, "physics") / "physics_a.json")
     out = results_dir(cfg, "eval")
     models = load_models(cfg)
+    bsims, binfo = builtin_ff.baselines(cfg, verbose)            # PID + FF_SEL + Kick (모델 FF 없음)
+    order = ["no_ff"] + list(bsims) + [n for n in models if n != "no_ff"]
     tests = test_suite(cfg, sim.Ts_ms)
     lim = sim.dac_limit
     tol = cfg.get("evaluate", {}).get("settle_tol", [0.02, 20, 10])
@@ -48,9 +50,13 @@ def run(cfg: dict, verbose: bool = True) -> dict:
     for T in tests:
         res[T["name"]] = {}
         traces[T["name"]] = {}
-        for name, ff in models.items():
-            u = np.clip(ff.u_ff(T["r"], T["theta_deg"]), -lim, lim)
-            o = sim.run(T["r"], T["theta_deg"], inj_post=u if name != "no_ff" else None)
+        for name in order:
+            if name in bsims:                                       # 내장 기능: 주입 없음, 컨트롤러 설정만 다름
+                u = None
+                o = bsims[name].run(T["r"], T["theta_deg"])
+            else:
+                u = np.clip(models[name].u_ff(T["r"], T["theta_deg"]), -lim, lim)
+                o = sim.run(T["r"], T["theta_deg"], inj_post=u if name != "no_ff" else None)
             e = o["target"] - o["fb"]
             m = tracking(e)
             if T["group"] in ("dw", "small"):
@@ -62,10 +68,10 @@ def run(cfg: dict, verbose: bool = True) -> dict:
             res[T["name"]][name] = m
             traces[T["name"]][name] = (u, e)
         if verbose:
-            print(f"[evaluate] {T['name']:20s} " + "  ".join(f"{n}={res[T['name']][n]['MAE']:.2f}" for n in models))
+            print(f"[evaluate] {T['name']:20s} " + "  ".join(f"{n}={res[T['name']][n]['MAE']:.2f}" for n in order))
     t_of = {T["name"]: np.arange(len(T["r"])) * sim.Ts_ms for T in tests}
     r_of = {T["name"]: T["r"] for T in tests}
-    show = [n for n in ("no_ff", "phys", "nn", "pinn", "pgnn_g0", "pgnn") if n in models]
+    show = [n for n in ("no_ff", "builtin_opt", "phys", "nn", "pinn", "pgnn_g0", "pgnn") if n in models or n in bsims]
     plots.tracking(out / "fig11_base.png", t_of["base"], r_of["base"],
                    {n: traces["base"][n] for n in show}, "기준 궤적 (학습 영역 안, 논문 Fig. 11)")
     tp = cfg["dataset"]["train_pos"][1]
@@ -93,7 +99,11 @@ def run(cfg: dict, verbose: bool = True) -> dict:
     inside = [n for n in inside if n in res]
     ratio = {n: res[n]["phys"]["MAE"] / max(res[n]["pgnn"]["MAE"], 1e-12) for n in inside if "pgnn" in res[n]}
     summary = dict(tests=res, mae_ratio_phys_over_pgnn_inside=ratio,
-                   mae_ratio_median=float(np.median(list(ratio.values()))) if ratio else None)
+                   mae_ratio_median=float(np.median(list(ratio.values()))) if ratio else None, builtin=binfo)
+    if "builtin_opt" in bsims and "pgnn" in models:              # 내장 기능(튜닝) 대비 모델 FF: 전체 시험
+        rb = {n: res[n]["builtin_opt"]["MAE"] / max(res[n]["pgnn"]["MAE"], 1e-12) for n in res}
+        summary.update(mae_ratio_builtin_opt_over_pgnn=rb, mae_ratio_builtin_median=float(np.median(list(rb.values()))))
+        print(f"[evaluate] 전체 시험 MAE 비 (내장 FF_SEL+Kick 튜닝 / PGNN) 중앙값 = {summary['mae_ratio_builtin_median']:.2f}")
     save_json(out / "eval.json", summary)
     if ratio:
         print(f"[evaluate] 학습 영역 안 MAE 비 (물리 / PGNN) 중앙값 = {summary['mae_ratio_median']:.2f}")

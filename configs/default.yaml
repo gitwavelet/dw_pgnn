@@ -96,6 +96,16 @@ augment:                       # Z^E (계획서 4장)
 
 pinn: {c: 0.5}                 # 식 (14)
 
+evaluate:                      # 폐루프 평가 (step_evaluate)
+  builtin:                     # 비교 기준선: 시뮬레이터 내장 FF_SEL(2자유도 PID) + Kick, 모델 FF 없음 (eval/builtin_ff.py)
+    enable: true               #   builtin     = 시뮬레이터 기본값 (Alpha 64, Beta 64, KICK_GAIN 128, KICK_HPF_A1 230)
+    tune:                      #   builtin_opt = 아래 튜닝 궤적에서 평균 MAE 최소로 맞춘 값 (시험 궤적은 쓰지 않음)
+      enable: true
+      seed: 101                # 학습 데이터와 다른 시드의 D1 형 무작위 이동 (학습 위치 범위, 학습 속도 등급)
+      n_moves: 40
+      postures_deg: [0]        # FF_SEL·Kick 은 자세와 무관
+      budget: 150              # 격자 다음 Nelder-Mead 평가 수
+
 diagnose:                      # Model A 충분성 진단 (Model B 가 필요한가): src/pgnn_af/diagnose/past_u.py
   u_lags: [1, 2]               # 시험할 과거 DAC 지연 [샘플]
   band_hz: [20.0, 1000.0]      # dither 차분 주파수 응답 맞춤 대역
@@ -164,6 +174,7 @@ quick:
   train: {restarts: 2, max_epochs: 40, patience: 8}
   augment: {pool_rows: 40000, library: {n_moves: 200, n_sweeps: 3, n_sines: 4}}
   model_b: {n_pw_scan: [0, 10, 20]}
+  evaluate: {builtin: {tune: {n_moves: 20, budget: 60}}}
   nmp_demo: {repeats: 3, restarts: 1, max_epochs: 40}
   diagnose:
     tests: [base, vel_fast]    # 시나리오 데이터셋은 줄이지 않음: dither 쌍이 적으면 잡음 바닥이 올라가 mode_200 을 구분 못 함

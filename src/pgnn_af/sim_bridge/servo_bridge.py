@@ -59,7 +59,9 @@ def make_spring_map(lin, cubic, ripple_amp, ripple_period, step, full=8192):
 
 
 class ServoSim:
-    def __init__(self, cfg: dict, plant_overrides: dict | None = None, servo_overrides: dict | None = None):
+    def __init__(self, cfg: dict, plant_overrides: dict | None = None, servo_overrides: dict | None = None,
+                 pid_overrides: dict | None = None):
+        """pid_overrides: PID 컨트롤러 파라미터 덮어쓰기 (예: FF_SEL, Alpha, Beta, KICK_SEL, KICK_GAIN, KICK_HPF_A1)."""
         sc = cfg["sim"]
         self.sim_dir = resolve_sim_dir(sc.get("dir"))
         self.core, ff_pid = import_sim(self.sim_dir)
@@ -81,6 +83,11 @@ class ServoSim:
         self.c = c
         p = core.defaults_of(self.PID.PARAMS)
         p.update(PID_PROFILES[sc.get("pid_profile", "tuned_af1500")])
+        if pid_overrides:
+            unknown = set(pid_overrides) - set(p)
+            if unknown:
+                raise KeyError(f"PID 파라미터 이름이 아닙니다: {sorted(unknown)} (가능: {sorted(p)})")
+            p.update(pid_overrides)
         self.p = p
         self.fs = float(c["control_freq"])
         self.Ts = 1.0 / self.fs

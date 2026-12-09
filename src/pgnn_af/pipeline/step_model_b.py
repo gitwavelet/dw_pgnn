@@ -322,7 +322,7 @@ def run(cfg: dict, verbose: bool = True) -> dict:
             table[T["name"]][name] = tracking(e)
             if T["name"] == "base":
                 traces[name] = e
-        print(f"[model_b] {T['name']:18s} " + "  ".join(f"{n}={table[T['name']][n]['MSE']:.2f}" for n in allm))
+        print(f"[model_b] {T['name']:18s} MAE [code] " + "  ".join(f"{n}={table[T['name']][n]['MAE']:.2f}" for n in allm))
     base = [t for t in tests if t["name"] == "base"][0]
     plots.errors_only(out / "fig_b_base.png", np.arange(len(base["r"])) * sim.Ts_ms, base["r"], traces,
                       "Model B (서보 필터 앞 주입) — 기준 궤적 추종 오차 [code]")

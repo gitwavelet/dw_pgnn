@@ -19,10 +19,11 @@ plt.rcParams["mathtext.default"] = "regular"
 
 COLORS = {"no_ff": "#7f7f7f", "phys": "#1f77b4", "nn": "#d62728", "pinn": "#ff7f0e", "pgnn_mse": "#8c564b",
           "pgnn_g0": "#bcbd22", "pgnn": "#2ca02c", "lin_b": "#9467bd", "pgnn_b": "#17becf",
-          "pgnn_b_u": "#e377c2"}
+          "pgnn_b_u": "#e377c2", "builtin": "#c7c7c7", "builtin_opt": "#000000"}
 LABELS = {"no_ff": "No FF", "phys": "Physics", "nn": "NN", "pinn": "PINN", "pgnn_mse": "PGNN (MSE only)",
           "pgnn_g0": "PGNN γ=0", "pgnn": "PGNN γ*", "lin_b": "Lin (B)", "pgnn_b": "PGNN-B",
-          "pgnn_b_u": "PGNN-B (NN with u)"}
+          "pgnn_b_u": "PGNN-B (NN with u)", "builtin": "PID+FF_SEL+Kick (default)",
+          "builtin_opt": "PID+FF_SEL+Kick (tuned)"}
 
 
 def _save(fig, path):
@@ -131,7 +132,7 @@ def tracking(path, t, r, res: dict, title, marks=None):
     ax[0].plot(t, r, color="k")
     ax[0].set(ylabel="r [code]", title=title)
     for name, (uff, e) in res.items():
-        if name != "no_ff":
+        if name != "no_ff" and uff is not None:                 # 내장 기능(FF_SEL·Kick) 은 주입 FF 가 없음
             ax[1].plot(t, uff, color=COLORS.get(name), label=lab(name), lw=1.2)
         ax[2].plot(t, e, color=COLORS.get(name), label=lab(name), lw=1.0)
     ax[1].set(ylabel="u_ff [DAC]")
@@ -144,6 +145,7 @@ def tracking(path, t, r, res: dict, title, marks=None):
             for m in marks:
                 a.axvline(m, ls="--", color="k", lw=0.8)
     ax[1].legend(fontsize=8, ncol=3)
+    ax[2].legend(fontsize=7, ncol=4)
     _save(fig, path)
 
 

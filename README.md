@@ -34,7 +34,7 @@ uv run pgnn-af evaluate              # 한 단계만
 | `hparams` | n₁ 스윕, Λ_phy 식 (38), L-curve λ (8장) | `hparams/hparams.json`, Fig. 6 |
 | `augment` | 운전 조건 라이브러리 → Algorithm 1 → Z^E (4장) | `augment/ze.npz`, Fig. 7 |
 | `train` | γ 스캔, NN / PINN / PGNN(MSE only, γ=0, γ*) 학습 (5, 6장) | `models/ff_*.npz`, Fig. 4, 5 |
-| `evaluate` | 폐루프 평가 (DAC 주입), Fig. 2, 8, 11~13, 자세, 동운 표준 항목 (9장) | `eval/eval.json` |
+| `evaluate` | 폐루프 평가 (DAC 주입), Fig. 2, 8, 11~13, 자세, 동운 표준 항목 (9장). 기준선: PID 단독, 시뮬레이터 내장 FF_SEL+Kick (기본값 / 튜닝) | `eval/eval.json` |
 | `modelb` | Model B: Schur/NMP 처리, Lemma 4.1 제약 학습, Theorem 4.1 인증, 출력 bound (7장) | `model_b/model_b.json` |
 | `nmp` | 논문 5.2절 비최소위상 예제 재현 (Table 2 형식) | `nmp_demo/nmp_demo.json`, Fig. 15 |
 | `report` | 요약 `report.md` | |

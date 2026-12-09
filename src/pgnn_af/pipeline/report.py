@@ -105,6 +105,19 @@ def run(cfg: dict, verbose: bool = True) -> Path:
               "| 시험 | " + " | ".join(names) + " |", "|---" * (len(names) + 1) + "|"]
         for t, m in ev["tests"].items():
             L.append(f"| {t} | " + " | ".join(f"{m[n]['MAE']:.2f}" for n in names) + " |")
+        L += ["", "MAE = 시험 전체(정지 구간 포함)의 평균 |목표 − Feedback(보상 후 홀)|.  PID 는 모든 열에서 같고, "
+              "no_ff 는 PID 만, builtin / builtin_opt 는 시뮬레이터 내장 FF_SEL(2자유도 PID) + Kick 을 켠 것 "
+              "(모델 FF 없음), 나머지 열은 PID + 모델 FF (서보 필터 뒤 DAC 주입) 입니다."]
+        bi = ev.get("builtin") or {}
+        if bi.get("builtin"):
+            fm = lambda d: ", ".join(f"{k} {d[k]}" for k in ("Alpha", "Beta", "KICK_GAIN", "KICK_HPF_A1"))  # noqa: E731
+            L.append(f"- builtin (기본값): {fm(bi['builtin'])}")
+        if bi.get("builtin_opt"):
+            t = bi["tune"]
+            L += [f"- builtin_opt (튜닝): {fm(bi['builtin_opt'])}  — 시험에 쓰지 않은 D1 형 이동 {t['n_traj']} 개 "
+                  f"({sum(t['traj_ms']):.0f} ms) 에서 평균 MAE 최소 (PID 단독 {t['tune_MAE_pid_only']:.2f} → 기본값 "
+                  f"{t['tune_MAE_default']:.2f} → 튜닝 {t['tune_MAE']:.2f}, 평가 {t['n_eval']} 회)",
+                  f"- 전체 시험 MAE 비 (builtin_opt / PGNN) 중앙값: {_f(ev.get('mae_ratio_builtin_median'), '{:.2f}')}"]
         L += ["", f"학습 영역 안 시험의 MAE 비 (물리 / PGNN) 중앙값: {_f(ev.get('mae_ratio_median'), '{:.2f}')}", "",
               "![](eval/fig02_surfaces.png)", "![](eval/fig08_surfaces.png)", "![](eval/fig11_base.png)",
               "![](eval/fig12_extrap.png)", "![](eval/fig13_mae.png)", ""]
@@ -121,9 +134,15 @@ def run(cfg: dict, verbose: bool = True) -> Path:
                      f"{c.get('iss')} | {_f(b.get('l1_bound'))} | {_f(b.get('c5_bound'))} | "
                      f"{_f(b.get('max_abs_u_library'))} |")
         names = list(next(iter(mb["closed_loop"].values())).keys())
-        L += ["", "| 시험 (MSE [code²]) | " + " | ".join(names) + " |", "|---" * (len(names) + 1) + "|"]
+        L += ["", "| 시험 (MAE [code]) | " + " | ".join(names) + " |", "|---" * (len(names) + 1) + "|"]
         for t, m in mb["closed_loop"].items():
-            L.append(f"| {t} | " + " | ".join(f"{m[n]['MSE']:.2f}" for n in names) + " |")
+            L.append(f"| {t} | " + " | ".join(f"{m[n]['MAE']:.2f}" for n in names) + " |")
+        L += ["", "MAE 정의는 5절과 같습니다 (평균 |목표 − Feedback|, code).  lin_b·pgnn_b·pgnn_b_u (Model B) 와 "
+              "pgnn_Finv (Model A + 서보 필터 역 F⁻¹) 는 서보 필터 앞(PID 합)에, pgnn (Model A) 은 DAC 에 주입합니다.  "
+              "pgnn 열은 5절 표의 pgnn 과 같은 모델·같은 값입니다.", "",
+              "| 시험 (RMS [code] = √MSE) | " + " | ".join(names) + " |", "|---" * (len(names) + 1) + "|"]
+        for t, m in mb["closed_loop"].items():
+            L.append(f"| {t} | " + " | ".join(f"{np.sqrt(m[n]['MSE']):.2f}" for n in names) + " |")
         L += ["", "![](model_b/fig_b_base.png)", ""]
     nd = _j(R / "nmp_demo" / "nmp_demo.json")
     if nd:
