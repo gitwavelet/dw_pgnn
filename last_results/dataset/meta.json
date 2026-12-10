@@ -1,0 +1,41 @@
+{
+  "n_samples": 1665250,
+  "fs": 20000.0,
+  "Ts_ms": 0.05,
+  "truth": {
+    "theta_m": 0.19999999999999998,
+    "theta_b": 0.5,
+    "theta_c": 26.624000000000002,
+    "theta_c_static": 32.768,
+    "theta_k": 0.008796817800694433,
+    "theta_g": 80.28160000000001,
+    "ratio_g_m": 401.4080000000001,
+    "rho_um_per_code": 0.024414062499999997,
+    "N_per_dac": 0.000244140625
+  },
+  "plant": {
+    "m_g": 2.0,
+    "kf": 10.0,
+    "current_limit_mA": 200.0,
+    "dac_fs": 8192,
+    "stroke_um": 400.0,
+    "Fs_mN": 8.0,
+    "Fk_mN": 6.5,
+    "b": 5.0,
+    "gravity_gain": 1.0,
+    "fric_model": 1,
+    "hall_noise": 1.0,
+    "delay_smp": 1,
+    "coil_flux_slope": 0.3,
+    "coil_flux_pos": true,
+    "spring_map_en": true,
+    "sv_lpf1": 3743
+  },
+  "postures_deg": [
+    -90,
+    -45,
+    0,
+    45,
+    90
+  ]
+}

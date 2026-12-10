@@ -6,3 +6,4 @@ results/
 results_quick/
 results*
 results_quick*
+last_results/dataset/train.npz
