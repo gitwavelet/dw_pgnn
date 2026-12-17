@@ -38,6 +38,7 @@ uv run pgnn-af evaluate              # 한 단계만
 | `modelb` | Model B: Schur/NMP 처리, Lemma 4.1 제약 학습, Theorem 4.1 인증, 출력 bound (7장) | `model_b/model_b.json` |
 | `nmp` | 논문 5.2절 비최소위상 예제 재현 (Table 2 형식) | `nmp_demo/nmp_demo.json`, Fig. 15 |
 | `report` | 요약 `report.md` | |
+| `plugin` | 학습한 FF 를 시뮬레이터 컨트롤러 플러그인으로 내보내고 확인 (`all` 에는 포함 안 됨, 아래 절) | 시뮬레이터 `controllers/`, `settings/` |
 
 ## 구조
 
@@ -54,9 +55,54 @@ src/pgnn_af/
   augment/      algorithm1.py
   stability/    iss.py (Theorem 4.1, 식 46~48, Lemma 4.1 사영, 출력 bound), nmp.py
   ff/           apply.py (r → u_ff, Model A / B)
+  sim_plugin/   pgnn_ff.py (시뮬레이터 컨트롤러 플러그인 PGNN-FF, numpy·표준 라이브러리만 사용)
   eval/         metrics.py, plots.py
   pipeline/     단계별 실행
 ```
+
+## 시뮬레이터 플러그인 (`plugin`)
+
+```powershell
+uv run pgnn-af plugin                       # 기본: sim.dir 와 같은 시뮬레이터 폴더에 설치
+uv run pgnn-af plugin --sim-dir "<폴더>"     # 다른 시뮬레이터 폴더 (예: dist/ServoSimulator)
+```
+
+| 만드는 파일 (시뮬레이터 폴더) | 내용 |
+|---|---|
+| `controllers/pgnn_ff.py` | 컨트롤러 **PGNN-FF** = FFPID + 서보 필터 뒤(DAC) FF (`u_post`) + S자 프로파일 기준 궤적,<br>**PGNN-FF (RPC)** = RPC (위치 P → 속도 PI) + 같은 FF + 속도 지령 FF (Kick 기본 꺼짐) |
+| `controllers/pgnn_ff_models/*.json` | `pgnn`, `pgnn_g0`, `phys`, `nn`, `pinn` (Model A 만. 가중치, 특징 설정, 학습 플랜트 요약) |
+| `settings/pgnn_af_plant.json` | 학습한 플랜트·PID 와 같은 화면 설정. 슬롯 A: FF 없음, B: PGNN FF, C: 물리 FF (D~F 는 꺼짐) |
+| `settings/pgnn_af_plant_rpc.json` | 같은 플랜트, RPC 기본 게인. A: RPC FF 없음, B: RPC + PGNN FF + 속도 FF, C: RPC + PGNN FF (속도 FF 없음), D: FFPID FF 없음, E: FFPID + PGNN FF, F: RPC 원래 (스텝, Kick 켬) |
+
+시뮬레이터에서: [설정 열기] → `pgnn_af_plant.json` → 실행.  모델을 다시 학습했으면 `plugin` 을 다시 실행하고
+시뮬레이터에서 [컨트롤러 다시 읽기].
+
+- **기준 궤적**: 화면의 시험 목표는 계단이라 FF 를 그대로 걸면 가속도가 무한대가 됩니다. "S자 프로파일" (기본) 은 목표가
+  바뀔 때 학습과 같은 3차 프로파일(속도 등급 slow / mid / fast / vfast)을 만들어 PID 와 FF 에 함께 줍니다. 화면의 기본
+  오차(`Target − 위치`)는 계단 기준이라 이동 중에 크게 보이므로, 오차 패널의 모니터 `오차 r − Feedback` (PID 가 실제로
+  보는 오차, 기본 표시)으로 보세요. 기존 `오차` 와 같은 색의 실선이라, 구분하려면 파형 표시 표에서 `오차` 를 끄세요. 위치 패널의 `기준 궤적 r` 도 같이 그려집니다. 사인처럼 매끄러운 목표는 "목표 그대로" 를
+  씁니다 (정수 목표의 반올림 때문에 FF 에 ±10 DAC 정도 잔떨림).
+- **미리보기 지연**: FF 는 r(k+3) 까지 필요해 기준 궤적이 3 샘플 (0.15 ms) 늦게 출발합니다.
+- **자세**: 기본은 시험 조건의 자세·자세 변화를 따릅니다. 실시간 스코프에서 자세를 바꿀 때는 "고정값" 으로.
+- **플랜트**: 모델은 학습한 플랜트에서만 맞습니다. 설계값 탭의 `FF 플랜트` 줄이 다른 항목을 보여 줍니다
+  (시뮬레이터 기본값은 중력 배율 20 등으로 학습 플랜트와 다름).
+- **FF 추정 외란** (`d_ff`, Disturbance 패널, 기본 표시): 플랜트는 `m·a = u + d_true` (DAC 단위, d_true = 코일 힘 이외의
+  중력·마찰·복원력) 이고 FF 는 `m·a − d` 를 미리 내는 것이므로, `d_ff = θ_m·a(r) − FF` 가 FF 가 가정한 외란입니다.
+  d_true 점선과 겹쳐 보면 FF 의 마찰·복원력·중력 추정이 어디서 틀리는지 보입니다. 학습 플랜트(pgnn, 0 → 1000 code)에서
+  이동 중 피크 d_true −462 / d_ff −453, 차이 rms 약 20 DAC. 정지 구간은 d_true = −DAC (정지 마찰 범위 안에서 PID 적분이 정함)
+  라 d_ff(= −FF) 와 20 DAC 안팎 다릅니다. FF 사용을 꺼도 모델이 가정한 값으로 그려집니다. NN 만 있는 모델(nn, pinn)은
+  phys 모델의 θ_m 을 씁니다.
+- 목표가 이동 중에 바뀌면 지금 기준 위치에서 속도 0 으로 새 프로파일을 시작합니다 (속도 불연속).
+- **RPC 와 속도 지령 FF**: RPC 는 속도 지령을 위치 오차로만 만들고 속도 루프가 측정 속도로 감쇠를 겁니다. FF 가 렌즈를
+  r 대로 움직이면 위치 오차는 0 인데 속도 피드백이 남아 FF 를 막습니다. `속도 지령 FF` (기본 켜짐) 는 RPC 코드는 그대로
+  두고 목표를 `vel_fb_gain/16 ÷ 위치 게인 × Δr` 만큼 앞당겨 속도 지령에 r 의 속도를 더합니다. 또 RPC 의 속도 지령 리밋
+  (기본 230) 때문에 이 플랜트에서 최대 속도가 약 830 code/ms 라 fast 이상 프로파일은 따라가지 못합니다 (설계값 탭 `속도 리밋`).
+
+`plugin` 은 설치 뒤 플러그인을 엔진으로 직접 돌려 저장소 평가(프로파일 r + `inj_post`)와 비교합니다. 0 → 3000 code,
+θ = 45°, mid 에서 Feedback 이 샘플 단위로 같고 (최대 차 0), MAE 는 FF 없음 125.8 → PGNN 14.2 code 입니다.
+RPC 는 같은 조건에서 r 기준 MAE 가 FF 없음 87.6 → PGNN FF 47.9 → PGNN FF + 속도 FF 3.4 code 입니다 (RPC 에 앞당긴 목표와
+`inj_post` 를 직접 준 것과 Feedback 최대 차 0).
+시뮬레이터 `tools/check.py` (플러그인, 실시간 엔진, 화면 자가 진단) 도 모두 통과합니다.
 
 ## Model A 충분성 진단 (`diagnose`)
 

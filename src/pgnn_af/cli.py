@@ -12,6 +12,8 @@
   nmp       논문 5.2절 NMP 예제 재현 (시뮬레이터 불필요)    → results/nmp_demo
   report    results/report.md 생성
   all       위 단계를 순서대로 모두
+  plugin    학습한 FF 를 시뮬레이터 컨트롤러 플러그인(PGNN-FF)으로 내보내고 확인 (all 에는 포함 안 됨)
+            → <시뮬레이터>/controllers/pgnn_ff.py, pgnn_ff_models/, settings/pgnn_af_plant.json
 """
 from __future__ import annotations
 
@@ -34,16 +36,21 @@ def _step(name):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="pgnn-af", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("step", choices=STEPS + ["all"])
+    ap.add_argument("step", choices=STEPS + ["all", "plugin"])
     ap.add_argument("--quick", action="store_true", help="축소 설정 (빠른 동작 확인)")
     ap.add_argument("--config", default=None, help="설정 파일 (기본 configs/default.yaml)")
     ap.add_argument("--from", dest="start", default=None, choices=STEPS, help="all 일 때 이 단계부터")
+    ap.add_argument("--sim-dir", default=None, help="plugin: 설치할 시뮬레이터 폴더 (기본: sim.dir 설정과 같은 곳)")
     a = ap.parse_args(argv)
     try:                                   # 파일로 리디렉션해도 진행 상황이 바로 기록되게 (줄 단위 flush)
         sys.stdout.reconfigure(line_buffering=True)
     except (AttributeError, ValueError):
         pass
     cfg = load_config(a.config, a.quick)
+    if a.step == "plugin":
+        from .pipeline import step_plugin
+        step_plugin.run(cfg, sim_dir=a.sim_dir)
+        return
     steps = STEPS if a.step == "all" else [a.step]
     if a.step == "all" and a.start:
         steps = steps[steps.index(a.start):]
