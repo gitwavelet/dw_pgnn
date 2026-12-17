@@ -6,7 +6,7 @@ paths:
   results: results
 
 sim:
-  dir: null                    # null → 환경변수 SERVO_SIM_DIR → ../KETI_release/Servo Controller Simulator
+  dir: ../actuator             # null → 환경변수 SERVO_SIM_DIR → ../KETI_release/Servo Controller Simulator
   pid_profile: tuned_af1500    # npu_learn/pid_config.py 의 프로필
   fixed_point: true            # 펌웨어 정수 연산
   warm_ms: 30.0                # 매 실행 앞의 워밍업 (결과에서 잘라냄)
